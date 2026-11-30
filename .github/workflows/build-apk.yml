@@ -1,89 +1,80 @@
-name: Build Android APK
+name: POCOL / MindMax Android APK
 
 on:
   push:
-    branches: [main, master]
-    tags:
-      - 'v*'
-  pull_request:
-    branches: [main, master]
+    branches: [main, master, pocol-mindmax-apk]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: pocol-mindmax-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Build APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-
+  build-debug-apk:
+    name: Tests, lint and installable APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - name: 📥 Checkout código
-        uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: ☕ Setup Java JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
-          cache: 'gradle'
 
-      - name: 🤖 Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - name: 📂 Cache Gradle
-        uses: actions/cache@v4
+      - name: Install Android SDK packages (without deprecated tools package)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -d "$SDK_ROOT" || { echo "Android SDK not found: $SDK_ROOT"; exit 1; }
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager missing under $SDK_ROOT/cmdline-tools"; exit 1; }
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          LICENSE_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          test "$LICENSE_STATUS" -eq 0
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Preflight
+        run: |
+          chmod +x ./gradlew
+          java -version
+          ./gradlew --version
+
+      - name: Unit tests, lint and Debug build
+        run: ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug --stacktrace
+
+      - name: Verify installable APK and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          sha256sum "$APK" | tee app/build/outputs/apk/debug/SHA256SUMS.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > app/build/outputs/apk/debug/badging.txt
+          head -n 8 app/build/outputs/apk/debug/badging.txt
+
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: mindmax-v4-installable-debug-apk
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            .gradle
-            app/build
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-
-      - name: 🔨 Grant execute permission
-        run: chmod +x ./gradlew
-
-      - name: 🏗️ Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace --no-daemon
-
-      - name: 📤 Upload Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: agente-z-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/SHA256SUMS.txt
+            app/build/outputs/apk/debug/badging.txt
+          if-no-files-found: error
           retention-days: 30
-
-      - name: 🏗️ Build Release APK
-        run: ./gradlew assembleRelease --stacktrace --no-daemon
-
-      - name: 📤 Upload Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: agente-z-release-apk
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          retention-days: 30
-
-  release:
-    name: Create Release
-    needs: build
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-
-    steps:
-      - name: 📥 Download APKs
-        uses: actions/download-artifact@v4
-        with:
-          path: apks
-
-      - name: 🏷️ Create Release
-        uses: softprops/action-gh-release@v1
-        with:
-          files: |
-            apks/agente-z-debug-apk/app-debug.apk
-            apks/agente-z-release-apk/app-release-unsigned.apk
-          generate_release_notes: true
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
