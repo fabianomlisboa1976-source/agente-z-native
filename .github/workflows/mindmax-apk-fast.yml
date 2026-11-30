@@ -1,8 +1,8 @@
-name: MindMax APK fast build
+name: MindMax APK verified build
 
 on:
   push:
-    branches: [pocol-mindmax-apk-fast]
+    branches: [pocol-mindmax-apk-fixed]
 
 permissions:
   contents: read
@@ -51,7 +51,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           java -version
-          ./gradlew --no-daemon assembleDebug --stacktrace
+          ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug --stacktrace
 
       - name: Verify APK, signature and package identity
         shell: bash
