@@ -30,7 +30,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - name: Install Android SDK packages (without deprecated tools package)
+      - name: Install Android 17 preview SDK
         shell: bash
         run: |
           set -euo pipefail
@@ -43,10 +43,10 @@ jobs:
           LICENSE_STATUS=${PIPESTATUS[1]}
           set -o pipefail
           test "$LICENSE_STATUS" -eq 0
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platform-tools" "platforms;android-37" "build-tools;37.0.0"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/37.0.0" >> "$GITHUB_PATH"
 
       - name: Preflight
         run: |
@@ -63,9 +63,9 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$APK"
           sha256sum "$APK" | tee app/build/outputs/apk/debug/SHA256SUMS.txt
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > app/build/outputs/apk/debug/badging.txt
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" > app/build/outputs/apk/debug/badging.txt
           head -n 8 app/build/outputs/apk/debug/badging.txt
 
       - name: Upload installable debug APK
